@@ -1,0 +1,591 @@
+# Developer Instruction: Migrate Cliper from Python/PySide6 to Native C++/Qt6
+
+## Project Goal
+
+Migrate **Cliper** from **Python (PySide6)** to a **native C++ Qt6 desktop application** while preserving every existing feature and significantly improving PDF rendering quality, scrolling smoothness, memory efficiency, and overall responsiveness.
+
+This is a **complete rewrite**, not a direct translation of Python code. The existing Python project should serve as the functional specification.
+
+---
+
+# Primary Objectives
+
+The new application must:
+
+* Match or exceed the PDF viewing quality of Google Chrome.
+* Feel like a modern professional PDF reader.
+* Maintain all current Cliper functionality.
+* Be modular, maintainable, and scalable.
+* Support future AI integration.
+
+Performance and rendering quality take priority over implementation speed.
+
+---
+
+# Technology Stack
+
+## Language
+
+* Modern C++23
+
+## Framework
+
+* Qt 6.x (latest stable)
+
+Required modules:
+
+* Qt Widgets
+* Qt GUI
+* Qt Concurrent
+* Qt Network
+* Qt SQL
+* Qt Multimedia (future use)
+* Qt SVG (if needed)
+
+---
+
+## PDF Rendering
+
+Replace the Python wrapper with the native PDFium C++ library.
+
+Use:
+
+* Official PDFium
+* Native C++ API
+* High DPI rendering
+* Incremental rendering
+* Visible page rendering only
+
+Do not use Qt PDF unless it can demonstrably match PDFium quality and performance.
+
+---
+
+## OCR
+
+Continue using Tesseract.
+
+Create a native wrapper around:
+
+* tesseract
+* leptonica
+
+OCR must execute on background threads.
+
+---
+
+## Database
+
+SQLite3
+
+Features:
+
+* FTS5
+* Tags
+* Metadata
+* Transactions
+* Prepared statements
+
+Create a dedicated repository layer.
+
+---
+
+## Image Processing
+
+Use OpenCV.
+
+Maintain existing preprocessing:
+
+* EXIF correction
+* grayscale
+* contrast enhancement
+* resize
+* JPEG optimization
+
+---
+
+# Application Architecture
+
+Use a layered architecture.
+
+```text
+Presentation Layer
+    MainWindow
+    PDFCanvas
+    Sidebar
+    Dialogs
+    Command Palette
+
+↓
+
+Application Layer
+
+ArticleService
+BasketService
+DownloadService
+ExportService
+SessionManager
+
+↓
+
+Domain Layer
+
+Article
+Clip
+Tag
+Selection
+Document
+
+↓
+
+Infrastructure
+
+PDFium
+SQLite
+OCR
+OpenCV
+Downloader
+Logger
+```
+
+No UI class should communicate directly with SQLite or OCR.
+
+Everything passes through service classes.
+
+---
+
+# Rendering Requirements
+
+This is the highest priority.
+
+The viewer should behave similarly to Chrome.
+
+Requirements:
+
+* Infinite vertical scrolling
+* White paper margins
+* Drop shadows
+* Smooth kinetic scrolling
+* Continuous layout
+* Page badges
+* Cursor-centered zoom
+* Pixel-perfect rendering
+* No blurry zoom
+* No bitmap scaling
+* No visible redraw flicker
+
+---
+
+## Rendering Pipeline
+
+Never scale an already-rendered bitmap.
+
+Instead:
+
+```text
+Zoom Changed
+
+↓
+
+Determine required DPI
+
+↓
+
+Render visible pages using PDFium
+
+↓
+
+Replace cached tiles
+
+↓
+
+Free old cache
+```
+
+Every zoom level should trigger rendering at the proper resolution.
+
+---
+
+## Tile-Based Rendering
+
+Implement tiled rendering.
+
+Example:
+
+```text
+Page
+
++----+----+
+| A  | B  |
++----+----+
+| C  | D  |
++----+----+
+```
+
+Only visible tiles should render.
+
+Benefits:
+
+* lower memory
+* instant scrolling
+* faster zoom
+* Chrome-like responsiveness
+
+---
+
+## Rendering Cache
+
+Implement LRU cache.
+
+Cache by:
+
+* page number
+* zoom level
+* tile index
+
+Background workers should update cache automatically.
+
+---
+
+## Multithreading
+
+Never block the UI.
+
+Dedicated thread pools for:
+
+PDF rendering
+
+OCR
+
+Downloads
+
+Image processing
+
+Database writes
+
+Thumbnail generation
+
+Use:
+
+QtConcurrent
+
+QThreadPool
+
+QRunnable
+
+Avoid unnecessary QThread subclasses.
+
+---
+
+# Graphics
+
+Use QGraphicsView only if it can meet performance targets. If not, implement a custom rendering viewport using QWidget or QOpenGLWidget for greater control.
+
+Support:
+
+* GPU acceleration where appropriate
+* HiDPI displays
+* 60–120 FPS scrolling
+* Smooth animations
+
+---
+
+# Zoom Behavior
+
+Zoom must match Chrome.
+
+Requirements:
+
+* Mouse wheel + Ctrl
+* Pinch gestures
+* Animated zoom
+* Cursor anchor
+* Preserve reading position
+* HUD zoom indicator
+* 25%–500% range
+
+---
+
+# PDF Viewer Features
+
+Retain:
+
+Continuous mode
+
+Single page mode
+
+Page navigation
+
+Bookmarks (future)
+
+Text selection (future)
+
+Region selection
+
+8 resize handles
+
+Clip previews
+
+Page thumbnails
+
+---
+
+# Clipping System
+
+Selection must support:
+
+* resize
+* move
+* snap
+* keyboard nudging
+* undo
+* redo
+
+Render clips directly from PDF vectors, not from the displayed image.
+
+---
+
+# Downloader
+
+Rewrite in C++.
+
+Use:
+
+Qt Network
+
+Asynchronous requests
+
+Support:
+
+Economic Times
+
+Mint
+
+Times of India
+
+Indian Express
+
+Future publications
+
+---
+
+# Database Layer
+
+Repository pattern.
+
+Suggested classes:
+
+ArticleRepository
+
+TagRepository
+
+SearchRepository
+
+DatabaseManager
+
+Use prepared statements exclusively.
+
+No SQL inside UI classes.
+
+---
+
+# Search
+
+Maintain:
+
+FTS5
+
+Tag filtering
+
+Date filtering
+
+Publication filtering
+
+Sorting
+
+Pagination
+
+---
+
+# Export
+
+Support:
+
+JPEG
+
+PNG
+
+ZIP
+
+Merged PDF
+
+Clipboard
+
+Drag & Drop
+
+---
+
+# Logging
+
+Use spdlog or Qt logging categories.
+
+Support:
+
+Debug
+
+Info
+
+Warning
+
+Error
+
+Critical
+
+Log rotation preferred.
+
+---
+
+# Build System
+
+Use CMake.
+
+Directory example:
+
+```text
+Cliper/
+
+src/
+
+include/
+
+resources/
+
+third_party/
+
+tests/
+
+cmake/
+
+assets/
+
+docs/
+
+```
+
+Dependencies should build automatically.
+
+---
+
+# Testing
+
+Implement:
+
+Unit tests
+
+Integration tests
+
+Rendering tests
+
+Performance benchmarks
+
+Stress tests
+
+---
+
+# Coding Standards
+
+Use:
+
+RAII
+
+Smart pointers
+
+const correctness
+
+move semantics
+
+std::optional
+
+std::expected (where available)
+
+Modern C++ containers
+
+Avoid raw ownership.
+
+---
+
+# Performance Targets
+
+Startup:
+
+< 2 seconds
+
+Open 300-page newspaper:
+
+< 1 second
+
+Zoom latency:
+
+< 50 ms
+
+Page rendering:
+
+< 100 ms
+
+Memory:
+
+< 500 MB for large newspapers
+
+60 FPS scrolling
+
+No UI freezes
+
+---
+
+# Maintain Existing Features
+
+The following functionality must remain unchanged:
+
+* English newspaper downloader
+* Knowledge library
+* SQLite storage
+* OCR
+* AI image preparation
+* Clip basket
+* Command palette
+* Keyboard shortcuts
+* Continuous scrolling
+* Reading mode
+* Clipping mode
+* Batch export
+* Session restoration
+* Search
+* Tags
+
+---
+
+# Future Extensibility
+
+Design the architecture to support:
+
+* AI summarization
+* LLM integration
+* Semantic search
+* Vector database
+* Cloud synchronization
+* OCR alternatives
+* PDF annotation
+* Multi-window support
+* Plugin system
+
+---
+
+# Success Criteria
+
+The migration will be considered complete only if:
+
+1. Every feature from the existing Python application is available.
+2. PDF rendering quality matches or exceeds Google Chrome.
+3. Zoom remains sharp at every level with no bitmap scaling artifacts.
+4. Scrolling is consistently smooth on large documents.
+5. The UI remains responsive during rendering, OCR, downloads, and database operations.
+6. The architecture follows modern C++ and Qt best practices and is structured for long-term maintainability and future feature expansion.
